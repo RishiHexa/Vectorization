@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raster to Vector</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a precise tool, like a vector editor's own panel: quiet chrome, the image is the hero.
+   IDEA: a tracing light-box with a before/after split, Bézier-handle blue as the one accent.
+   PICTURE: the live compare stage, original left of the handle, vector right.
+   COLOUR and TYPE: cool paper white / graphite night, handle blue accent; Manrope 800 + 500.
+   LAYOUT: stage left (wide), control panel right; stacks title, stage, controls under 860px. */
+:root{color-scheme:light dark;
+ --bg:light-dark(#f4f5f2,#111316);--panel:light-dark(#ffffff,#1a1d21);--ink:light-dark(#15171b,#eceef0);
+ --mute:light-dark(#5d636c,#9aa1aa);--line:light-dark(#dfe1dd,#2b3036);--acc:#2f5cff;--acc2:light-dark(#e6ecff,#1d2a55);
+ --chk1:light-dark(#e9eae6,#1b1e22);--chk2:light-dark(#f7f8f5,#22262b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+header.band{padding-bottom:12px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+h1{font-size:clamp(26px,3.2vw,38px);line-height:1.05;margin:0;font-weight:800;letter-spacing:-.02em}
+header p{margin:4px 0 0;color:var(--mute);max-width:70ch;font-size:15px}
+.mark{width:46px;height:46px;flex:none}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:0 max(4vw,16px) 24px;max-width:1480px;margin:0 auto}
+.stagebox{align-self:start;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.scroller{overflow:auto;max-height:72vh;min-height:240px;display:block;
+ background:repeating-conic-gradient(var(--chk1) 0 25%,var(--chk2) 0 50%) 0 0/20px 20px;position:relative}
+.stage{position:relative;width:100%;line-height:0;user-select:none;margin:0 auto}
+button{font-family:inherit}
+.stage img{width:100%;display:block;image-rendering:auto}
+.stage.px #orig{image-rendering:pixelated}
+#vecwrap{position:absolute;inset:0;clip-path:inset(0 0 0 var(--split,50%))}
+#vecwrap img{height:100%}
+.handle{position:absolute;top:0;bottom:0;left:var(--split,50%);width:2px;background:var(--acc);transform:translateX(-1px);pointer-events:none}
+.handle::after{content:"";position:absolute;top:50%;left:50%;width:22px;height:22px;margin:-11px;border-radius:50%;background:#fff;border:2px solid var(--acc);box-shadow:0 2px 8px #0003}
+#split{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0}
+.tag{position:absolute;top:10px;font:700 12px/1 Manrope,system-ui,sans-serif;padding:6px 9px;border-radius:6px;background:#15171bcc;color:#fff;pointer-events:none}
+.tag.l{left:10px}.tag.r{right:10px;background:var(--acc)}
+.bar{display:flex;gap:8px;align-items:center;padding:10px 12px;border-top:1px solid var(--line);flex-wrap:wrap}
+.bar .name{color:var(--mute);font-size:14px;margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:50%}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.seg button{border:0;background:none;color:var(--ink);font:600 14px Manrope;padding:0 12px;min-height:36px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--acc);color:#fff}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:16px;align-self:start}
+.drop{display:flex;flex-direction:column;align-items:center;gap:4px;border:1.5px dashed var(--line);border-radius:12px;padding:18px;text-align:center;cursor:pointer;transition:border-color .2s,background .2s}
+.drop:hover,.drop.over,.drop:focus-within{border-color:var(--acc);background:var(--acc2)}
+.drop b{font-size:16px}.drop span{font-size:13px;color:var(--mute)}
+.drop input{position:absolute;opacity:0;width:1px;height:1px}
+h2{font-size:13px;margin:0 0 8px;color:var(--mute);font-weight:700}
+.presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.presets button{border:1px solid var(--line);background:none;color:var(--ink);border-radius:9px;min-height:44px;font:600 13px Manrope;cursor:pointer;padding:4px}
+.presets button[aria-pressed=true]{border-color:var(--acc);background:var(--acc2);color:var(--ink)}
+.ctl{display:grid;grid-template-columns:1fr auto;gap:2px 8px;align-items:center}
+.ctl label{font-size:14px;font-weight:600}.ctl output{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+.ctl input{grid-column:1/-1;width:100%;accent-color:var(--acc);height:28px}
+.ctl small{grid-column:1/-1;color:var(--mute);font-size:13px;line-height:1.35}
+.chk{display:flex;gap:10px;align-items:center;font-size:14px;font-weight:600;min-height:32px}
+.chk input{width:18px;height:18px;accent-color:var(--acc)}
+.btn{min-height:44px;border-radius:10px;border:1px solid var(--line);background:none;color:var(--ink);font:700 15px Manrope;cursor:pointer;padding:0 14px}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.prog{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.status{font-size:13px;color:var(--mute);min-height:1.4em;margin-top:6px}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.stats div{border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.stats b{display:block;font-size:20px;font-variant-numeric:tabular-nums;line-height:1.2}
+.stats span{font-size:12px;color:var(--mute)}
+.sw{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}.sw i{width:18px;height:18px;border-radius:4px;border:1px solid #0002}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}.acts .pri{grid-column:1/-1}
+.jpgsz{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;font-weight:600}
+.jpgsz select{font:500 15px Manrope,system-ui,sans-serif;min-height:40px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 10px}
+.how{max-width:1480px;margin:0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;padding-top:8px}
+.how h3{font-size:16px;margin:0 0 4px}.how p{margin:0;color:var(--mute);font-size:14px}
+.how .n{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--acc2);color:var(--acc);font-weight:800;font-size:13px;margin-bottom:6px}
+footer{padding:0 max(4vw,16px) 28px;max-width:1480px;margin:0 auto;font-size:13px;color:var(--mute)}
+footer a{color:var(--acc)}
+@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr)}.how{grid-template-columns:repeat(2,minmax(0,1fr))}.scroller{max-height:60vh}}
+@media(max-width:520px){.how{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band">
+ <svg class="mark" viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="3" width="42" height="42" rx="10" fill="var(--acc)"/><path d="M11 33 C17 12, 31 12, 37 33" stroke="#fff" stroke-width="3" fill="none"/><path d="M11 33 L24 14 L37 33" stroke="#fff8" stroke-width="1.5" fill="none" stroke-dasharray="2 2"/><rect x="8.5" y="30.5" width="5" height="5" fill="#fff"/><rect x="34.5" y="30.5" width="5" height="5" fill="#fff"/><circle cx="24" cy="14" r="3" fill="#fff"/></svg>
+ <div><h1>Raster to vector</h1>
+ <p>Drop in a PNG or JPG and get back a clean, layered SVG with smooth curves. Runs entirely in your browser, so nothing is uploaded.</p></div>
+</header>
+
+<main class="app">
+ <section class="stagebox" aria-label="Preview">
+  <div class="scroller" id="scroller">
+   <div class="stage" id="stage">
+    <img id="orig" alt="Original image">
+    <div id="vecwrap"><img id="vec" alt="Vectorized result"></div>
+    <div class="handle"></div>
+    <input type="range" id="split" min="0" max="100" value="50" aria-label="Compare original and vector">
+    <span class="tag l">Original</span><span class="tag r">SVG</span>
+   </div>
+  </div>
+  <div class="bar">
+   <span class="name" id="fname">Sample: pixel-art mushroom</span>
+   <div class="seg" role="group" aria-label="Zoom">
+    <button data-z="1" aria-pressed="true">Fit</button><button data-z="2" aria-pressed="false">2×</button><button data-z="4" aria-pressed="false">4×</button><button data-z="8" aria-pressed="false">8×</button>
+   </div>
+  </div>
+ </section>
+
+ <aside class="panel">
+  <label class="drop" id="drop"><input type="file" id="file" accept="image/*"><b>Choose an image</b><span>or drop it here, or paste with Ctrl/⌘ V</span></label>
+
+  <div><h2>Image type</h2>
+   <div class="presets" role="group" aria-label="Presets">
+    <button data-p="pixel" aria-pressed="true">Pixel art</button><button data-p="flat" aria-pressed="false">Logo / flat art</button><button data-p="photo" aria-pressed="false">Photo / texture</button>
+   </div></div>
+
+  <div class="ctl"><label for="down">Detail</label><output id="downO"></output>
+   <input type="range" id="down" min="1" max="8" step="0.5"><small>How much to shrink the image before tracing. 1 = trace every pixel (pixel art). Higher = simpler shapes.</small></div>
+  <div class="ctl"><label for="k">Colours</label><output id="kO"></output>
+   <input type="range" id="k" min="2" max="40" step="1"></div>
+  <div class="ctl"><label for="minpix">Speck clean-up</label><output id="minpixO"></output>
+   <input type="range" id="minpix" min="1" max="40" step="1"><small>Blobs smaller than this many pixels are merged into their neighbours.</small></div>
+  <div class="ctl"><label for="smooth">Pre-smoothing</label><output id="smoothO"></output>
+   <input type="range" id="smooth" min="0" max="4" step="1"></div>
+  <div class="ctl"><label for="iters">Curve smoothing</label><output id="itersO"></output>
+   <input type="range" id="iters" min="0" max="80" step="5"><small>Optimisation passes that straighten staircase edges while keeping real corners.</small></div>
+  <label class="chk"><input type="checkbox" id="photoCol"> Match colours to the photo</label>
+  <label class="chk"><input type="checkbox" id="lines"> Keep thin lines</label>
+  <label class="chk"><input type="checkbox" id="soft"> Soft shading (paper's smooth rendering)</label>
+  <label class="chk" id="gridRow" hidden><input type="checkbox" id="useGrid" checked> <span id="gridTxt">Rebuild original pixel grid</span></label>
+
+  <div><div class="prog"><i id="progI"></i></div><div class="status" id="status" role="status">Ready</div></div>
+
+  <div class="stats">
+   <div><b id="sRegions">–</b><span>shapes</span></div>
+   <div><b id="sSize">–</b><span>file size</span></div>
+   <div><b id="sPts">–</b><span>curve points</span></div>
+   <div><b id="sTime">–</b><span>time</span></div>
+  </div>
+  <div><h2>Palette</h2><div class="sw" id="swatches"></div></div>
+
+  <div class="acts">
+   <button class="btn pri" id="dl" disabled>Download SVG</button>
+   <button class="btn" id="jpg" disabled>Download JPG</button>
+   <button class="btn" id="copy" disabled>Copy SVG code</button>
+   <label class="jpgsz">JPG size <select id="jpgScale"><option value="1">1× (original)</option><option value="2" selected>2×</option><option value="4">4×</option></select></label>
+   <button class="btn" id="install" hidden>Install as app</button>
+  </div>
+ </aside>
+</main>
+
+<section class="band how" aria-label="How it works">
+ <div><span class="n">1</span><h3>Prepare</h3><p>The image is shrunk, lightly smoothed and reduced to a palette. Rare accent colours are weighted up so they aren't swallowed.</p></div>
+ <div><span class="n">2</span><h3>Connect</h3><p>A similarity graph links matching pixels. Crossing diagonals are settled by the curves, sparse-pixel and islands votes, so thin lines stay joined.</p></div>
+ <div><span class="n">3</span><h3>Trace</h3><p>Every colour boundary is traced once and shared by both sides, so shapes never overlap or leave gaps.</p></div>
+ <div><span class="n">4</span><h3>Smooth</h3><p>Quadratic B-splines are fitted and their control points relaxed to minimise curvature, keeping sharp corners sharp.</p></div>
+</section>
+<footer>Method: Kopf &amp; Lischinski, “Depixelizing Pixel Art”, ACM SIGGRAPH 2011 — <a href="https://doi.org/10.1145/1964921.1964994">doi.org/10.1145/1964921.1964994</a>. Adapted for photos with palette quantisation and flat region fills.</footer>
+
+<script>
+function curveTurn(px,py,NB0,NB1,sharp,deg2,i){if(sharp[i]||!deg2[i])return 0;const a=NB0[i],b=NB1[i];
+ const ux=px[i]-px[a],uy=py[i]-py[a],vx=px[b]-px[i],vy=py[b]-py[i],ca=Math.abs(ux*vy-uy*vx),cb=ux*vx+uy*vy;if(ca===0&&cb===0)return 0;let r;
+ if(cb>=0){r=(cb-ca)/(cb+ca);return 0.1963*r*r*r-0.9817*r+0.7853981634;}r=(cb+ca)/(ca-cb);return 0.1963*r*r*r-0.9817*r+2.3561944902;}
+function optimizeCurves(px,py,p0x,p0y,NB0,NB1,sharp,deg2,free,IT,progress){
+ // Kopf-Lischinski 3.4: per node E = sum |curvature| (turning of the quadratic B-spline) + |p-p0|^4, random-walk relaxation
+ let seed=987654;
+ function rand(){seed=(seed+0x6D2B79F5)|0;let t=Math.imul(seed^(seed>>>15),1|seed);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296;}
+ function energy(i){const dx=px[i]-p0x[i],dy=py[i]-p0y[i],d2=dx*dx+dy*dy;
+  return curveTurn(px,py,NB0,NB1,sharp,deg2,i)+curveTurn(px,py,NB0,NB1,sharp,deg2,NB0[i])+curveTurn(px,py,NB0,NB1,sharp,deg2,NB1[i])+d2*d2;}
+ for(let it=0;it<IT;it++){if(it%5===0)progress(0.62+0.25*it/Math.max(1,IT),"Optimising curves ("+it+"/"+IT+")");
+  const rad=0.5*(1-it/IT)+0.05;
+  // sweep in traced (spatially coherent) order, alternating direction: same relaxation, cache-friendly
+  const fw=(it&1)===0,nF=free.length;
+  for(let q=0;q<nF;q++){const i=free[fw?q:nF-1-q],ox=px[i],oy=py[i];let be=energy(i),bx=ox,by=oy;
+   const mx=(px[NB0[i]]+px[NB1[i]])/2,my=(py[NB0[i]]+py[NB1[i]])/2;
+   for(let t=0;t<8;t++){if(t===0){px[i]=mx;py[i]=my;}else if(t===1){px[i]=(ox+mx)/2;py[i]=(oy+my)/2;}else{px[i]=ox+(rand()*2-1)*rad;py[i]=oy+(rand()*2-1)*rad;}
+    const e=energy(i);if(e<be){be=e;bx=px[i];by=py[i];}}
+   px[i]=bx;py[i]=by;}}}
+function vectorize(img, opt, progress){
+"use strict";
+const W0=img.width,H0=img.height,src=img.data,t0=Date.now();
+let seed=1234567;
+function rand(){seed=(seed+0x6D2B79F5)|0;let t=Math.imul(seed^(seed>>>15),1|seed);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296;}
+function s2l(c){c/=255;return c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4);}
+function l2s(c){c=c<=0.0031308?12.92*c:1.055*Math.pow(Math.max(c,0),1/2.4)-0.055;return Math.max(0,Math.min(255,Math.round(c*255)));}
+function rgb2lab(r,g,b){r=s2l(r);g=s2l(g);b=s2l(b);
+ const x=(r*0.4124+g*0.3576+b*0.1805)/0.95047,y=r*0.2126+g*0.7152+b*0.0722,z=(r*0.0193+g*0.1192+b*0.9505)/1.08883;
+ const f=t=>t>0.008856?Math.cbrt(t):7.787*t+16/116;const fx=f(x),fy=f(y),fz=f(z);return [116*fy-16,500*(fx-fy),200*(fy-fz)];}
+function lab2rgb(L,a,b){const fy=(L+16)/116,fx=fy+a/500,fz=fy-b/200;const fi=t=>{const t3=t*t*t;return t3>0.008856?t3:(t-16/116)/7.787;};
+ const x=fi(fx)*0.95047,y=fi(fy),z=fi(fz)*1.08883;
+ return [l2s(x*3.2406-y*1.5372-z*0.4986),l2s(-x*0.9689+y*1.8758+z*0.0415),l2s(x*0.0557-y*0.2040+z*1.0570)];}
+
+// ---------- 0. prepare ----------
+let DOWN=Math.max(1,opt.down);
+let w=Math.max(4,Math.round(W0/DOWN)),h=Math.max(4,Math.round(H0/DOWN));
+while(w*h>1700000){DOWN*=1.1;w=Math.max(4,Math.round(W0/DOWN));h=Math.max(4,Math.round(H0/DOWN));}
+progress(0.04,"Shrinking image");
+const N0=W0*H0,R0=new Uint8Array(N0),G0=new Uint8Array(N0),B0=new Uint8Array(N0);
+for(let i=0;i<N0;i++){const a=src[4*i+3]/255,k=255*(1-a);R0[i]=src[4*i]*a+k;G0[i]=src[4*i+1]*a+k;B0[i]=src[4*i+2]*a+k;}
+const n=w*h,acc=new Float64Array(n*3),cnt=new Float64Array(n);
+for(let y=0;y<H0;y++){const ty=Math.min(h-1,Math.floor(y*h/H0));for(let x=0;x<W0;x++){const t=ty*w+Math.min(w-1,Math.floor(x*w/W0)),i=y*W0+x;acc[3*t]+=R0[i];acc[3*t+1]+=G0[i];acc[3*t+2]+=B0[i];cnt[t]++;}}
+if(opt.lines&&DOWN>1.2){ // keep thin dark strokes: a block holding enough stroke pixels takes the stroke colour
+ const minY=new Float64Array(n).fill(1e9),Y=i=>0.299*R0[i]+0.587*G0[i]+0.114*B0[i];
+ const bx=x=>Math.min(w-1,Math.floor(x*w/W0)),byy=y=>Math.min(h-1,Math.floor(y*h/H0));
+ for(let y=0;y<H0;y++){const ty=byy(y);for(let x=0;x<W0;x++){const t=ty*w+bx(x),v=Y(y*W0+x);if(v<minY[t])minY[t]=v;}}
+ const dk=new Float64Array(n*4);
+ for(let y=0;y<H0;y++){const ty=byy(y);for(let x=0;x<W0;x++){const t=ty*w+bx(x),i=y*W0+x,c=cnt[t],mY=(0.299*acc[3*t]+0.587*acc[3*t+1]+0.114*acc[3*t+2])/c;
+  if(Y(i)<(mY+minY[t])/2){dk[4*t]+=R0[i];dk[4*t+1]+=G0[i];dk[4*t+2]+=B0[i];dk[4*t+3]++;}}}
+ for(let t=0;t<n;t++){const c=cnt[t];if(!c||!dk[4*t+3])continue;const mY=(0.299*acc[3*t]+0.587*acc[3*t+1]+0.114*acc[3*t+2])/c;
+  if(mY-minY[t]>45&&dk[4*t+3]/c>=0.14){const k=c/dk[4*t+3];acc[3*t]=dk[4*t]*k;acc[3*t+1]=dk[4*t+1]*k;acc[3*t+2]=dk[4*t+2]*k;}}}
+let lab=new Float32Array(n*3);
+for(let t=0;t<n;t++){const c=cnt[t]||1,v=rgb2lab(acc[3*t]/c,acc[3*t+1]/c,acc[3*t+2]/c);lab[3*t]=v[0];lab[3*t+1]=v[1];lab[3*t+2]=v[2];}
+const passes=DOWN>1.2?(opt.smooth|0):0;
+for(let p=0;p<passes;p++){progress(0.08+p*0.02,"Smoothing");const out=new Float32Array(n*3);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const c=3*(y*w+x);let sw=0,s0=0,s1=0,s2=0;
+  for(let dy=-2;dy<=2;dy++){const yy=y+dy;if(yy<0||yy>=h)continue;for(let dx=-2;dx<=2;dx++){const xx=x+dx;if(xx<0||xx>=w)continue;
+   const q=3*(yy*w+xx),d0=lab[q]-lab[c],d1=lab[q+1]-lab[c+1],d2=lab[q+2]-lab[c+2];
+   const g=Math.exp(-(dx*dx+dy*dy)/8-(d0*d0+d1*d1+d2*d2)/180);sw+=g;s0+=g*lab[q];s1+=g*lab[q+1];s2+=g*lab[q+2];}}
+  out[c]=s0/sw;out[c+1]=s1/sw;out[c+2]=s2/sw;}
+ lab=out;}
+
+// ---------- palette: rarity-weighted k-means ----------
+progress(0.16,"Building palette");
+const bins=new Map();
+for(let t=0;t<n;t++){const key=Math.round(lab[3*t]/2)*1e6+(Math.round(lab[3*t+1]/2)+300)*1000+(Math.round(lab[3*t+2]/2)+300);
+ let b=bins.get(key);if(!b){b=[0,0,0,0];bins.set(key,b);}b[0]+=lab[3*t];b[1]+=lab[3*t+1];b[2]+=lab[3*t+2];b[3]++;}
+const BV=[...bins.values()],nb=BV.length,bx=new Float64Array(nb*3),bw=new Float64Array(nb);
+BV.forEach((b,i)=>{bx[3*i]=b[0]/b[3];bx[3*i+1]=b[1]/b[3];bx[3*i+2]=b[2]/b[3];bw[i]=Math.pow(b[3],opt.rare==null?0.35:opt.rare);});
+const K=Math.max(1,Math.min(opt.k,nb)),cent=new Float64Array(K*3),dmin=new Float64Array(nb).fill(Infinity);
+const d2c=(i,k)=>{const a=bx[3*i]-cent[3*k],b=bx[3*i+1]-cent[3*k+1],c=bx[3*i+2]-cent[3*k+2];return a*a+b*b+c*c;};
+{let tot=0;for(let i=0;i<nb;i++)tot+=bw[i];let r=rand()*tot,i0=0;for(;i0<nb-1;i0++){r-=bw[i0];if(r<=0)break;}cent[0]=bx[3*i0];cent[1]=bx[3*i0+1];cent[2]=bx[3*i0+2];}
+for(let k=1;k<K;k++){let tot=0;for(let i=0;i<nb;i++){dmin[i]=Math.min(dmin[i],d2c(i,k-1));tot+=bw[i]*dmin[i];}
+ let r=rand()*tot,i0=0;for(;i0<nb-1;i0++){r-=bw[i0]*dmin[i0];if(r<=0)break;}cent[3*k]=bx[3*i0];cent[3*k+1]=bx[3*i0+1];cent[3*k+2]=bx[3*i0+2];}
+const asg=new Int32Array(nb);
+for(let it=0;it<40;it++){const sm=new Float64Array(K*4);let moved=0;
+ for(let i=0;i<nb;i++){let best=0,bd=Infinity;for(let k=0;k<K;k++){const d=d2c(i,k);if(d<bd){bd=d;best=k;}}if(asg[i]!==best)moved++;asg[i]=best;
+  sm[4*best]+=bw[i]*bx[3*i];sm[4*best+1]+=bw[i]*bx[3*i+1];sm[4*best+2]+=bw[i]*bx[3*i+2];sm[4*best+3]+=bw[i];}
+ for(let k=0;k<K;k++)if(sm[4*k+3]>0){cent[3*k]=sm[4*k]/sm[4*k+3];cent[3*k+1]=sm[4*k+1]/sm[4*k+3];cent[3*k+2]=sm[4*k+2]/sm[4*k+3];}
+ if(it>2&&!moved)break;}
+let L=new Int32Array(n);
+for(let t=0;t<n;t++){let best=0,bd=Infinity;for(let k=0;k<K;k++){const a=(lab[3*t]-cent[3*k])*0.7,b=(lab[3*t+1]-cent[3*k+1])*1.3,c=(lab[3*t+2]-cent[3*k+2])*1.3,d=a*a+b*b+c*c;if(d<bd){bd=d;best=k;}}L[t]=best;}
+const pal=[];for(let k=0;k<K;k++)pal.push(lab2rgb(cent[3*k],cent[3*k+1],cent[3*k+2]));
+
+// optional majority filter: removes 1-px anti-aliasing rings in flat art
+for(let pass=0;pass<(opt.mode|0);pass++){const L2=L.slice(),cntK=new Int32Array(K);
+ for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){let best=L[y*w+x],bc=0;
+  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)cntK[L[(y+dy)*w+x+dx]]++;
+  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const l=L[(y+dy)*w+x+dx];if(cntK[l]>bc){bc=cntK[l];best=l;}}
+  if(cntK[L[y*w+x]]<=2)L2[y*w+x]=best;
+  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)cntK[L[(y+dy)*w+x+dx]]=0;}
+ L=L2;}
+// ---------- speck removal ----------
+progress(0.24,"Cleaning specks");
+const stack=new Int32Array(Math.max(n,16));
+function cc8(){const cc=new Int32Array(n).fill(-1),sizes=[];let nc=0;
+ for(let p=0;p<n;p++){if(cc[p]>=0)continue;const l=L[p];let sp=0,size=0,x0=1e9,x1=-1,y0=1e9,y1=-1;stack[sp++]=p;cc[p]=nc;
+  while(sp){const q=stack[--sp];size++;const qy=(q/w)|0,qx=q-qy*w;if(qx<x0)x0=qx;if(qx>x1)x1=qx;if(qy<y0)y0=qy;if(qy>y1)y1=qy;
+   for(let dy=-1;dy<=1;dy++){const yy=qy+dy;if(yy<0||yy>=h)continue;for(let dx=-1;dx<=1;dx++){const xx=qx+dx;if(xx<0||xx>=w)continue;const r=yy*w+xx;if(cc[r]<0&&L[r]===l){cc[r]=nc;stack[sp++]=r;}}}}
+  const ext=Math.max(x1-x0,y1-y0)+1;
+  // a stroke fragment (long, thin, contrasting) is detail, not a speck
+  sizes.push(opt.lines&&ext>=4&&size<=ext*2.2&&ext>=size*0.45?1e9:size);nc++;}
+ return {cc,sizes};}
+if(opt.minpix>1){for(let it=0;it<6;it++){const {cc,sizes}=cc8(),votes=new Map();
+ for(let p=0;p<n;p++){const c=cc[p];if(sizes[c]>=opt.minpix)continue;let m=votes.get(c);if(!m){m=new Map();votes.set(c,m);}
+  const y=(p/w)|0,x=p-y*w;for(let dy=-1;dy<=1;dy++){const yy=y+dy;if(yy<0||yy>=h)continue;for(let dx=-1;dx<=1;dx++){const xx=x+dx;if(xx<0||xx>=w)continue;const r=yy*w+xx;if(cc[r]!==c)m.set(L[r],(m.get(L[r])||0)+1);}}}
+ if(!votes.size)break;const nl=new Map();let changed=false;
+ votes.forEach((m,c)=>{let bl=-1,bv=0;m.forEach((v,l)=>{if(v>bv){bv=v;bl=l;}});if(bl>=0){nl.set(c,bl);changed=true;}});
+ if(!changed)break;for(let p=0;p<n;p++){const v=nl.get(cc[p]);if(v!==undefined)L[p]=v;}}}
+
+// ---------- 3.2 similarity graph + crossing resolution ----------
+progress(0.32,"Resolving diagonal connections");
+const bw1=w-1,d1=new Uint8Array(Math.max(1,(h-1)*bw1)),d2=new Uint8Array(d1.length);
+for(let y=0;y<h-1;y++)for(let x=0;x<w-1;x++){const a=L[y*w+x],b=L[y*w+x+1],c=L[(y+1)*w+x],d=L[(y+1)*w+x+1],full=a===b&&a===c&&a===d;
+ d1[y*bw1+x]=(!full&&a===d)?1:0;d2[y*bw1+x]=(!full&&b===c)?1:0;}
+function nbs(p){const y=(p/w)|0,x=p-y*w,l=L[p],o=[];
+ if(y>0&&L[p-w]===l)o.push(p-w);if(y<h-1&&L[p+w]===l)o.push(p+w);if(x>0&&L[p-1]===l)o.push(p-1);if(x<w-1&&L[p+1]===l)o.push(p+1);
+ if(y>0&&x>0&&d1[(y-1)*bw1+x-1])o.push(p-w-1);if(y<h-1&&x<w-1&&d1[y*bw1+x])o.push(p+w+1);
+ if(y>0&&x<w-1&&d2[(y-1)*bw1+x])o.push(p-w+1);if(y<h-1&&x>0&&d2[y*bw1+x-1])o.push(p+w-1);return o;}
+function curveLen(p,q){let len=1;for(const [s,pr] of [[q,p],[p,q]]){let cur=s,pv=pr;while(len<60){const nb=nbs(cur);if(nb.length!==2)break;const nx=nb[0]!==pv?nb[0]:nb[1];if(nx===p||nx===q)break;pv=cur;cur=nx;len++;}}return len;}
+function compSize(p,y0,x0){const seen=new Set([p]),st=[p];while(st.length){const c=st.pop();for(const r of nbs(c)){if(seen.has(r))continue;const ry=(r/w)|0,rx=r-ry*w;if(ry>=y0-3&&ry<=y0+4&&rx>=x0-3&&rx<=x0+4){seen.add(r);st.push(r);}}}return seen.size;}
+let nconf=0;
+for(let y=0;y<h-1;y++)for(let x=0;x<w-1;x++){const bi=y*bw1+x;if(!(d1[bi]&&d2[bi]))continue;nconf++;
+ const a1=y*w+x,b1=a1+w+1,a2=a1+1,b2=a1+w;let w1=0,w2=0;
+ const c1=curveLen(a1,b1),c2=curveLen(a2,b2);if(c1>c2)w1+=c1-c2;else w2+=c2-c1;
+ const s1=compSize(a1,y,x),s2=compSize(a2,y,x);if(s1<s2)w1+=s2-s1;else w2+=s1-s2;
+ if(nbs(a1).length===1||nbs(b1).length===1)w1+=5;if(nbs(a2).length===1||nbs(b2).length===1)w2+=5;
+ if(w1>w2)d2[bi]=0;else if(w2>w1)d1[bi]=0;else{d1[bi]=0;d2[bi]=0;}}
+
+// ---------- reshaped cells on a quarter-pixel lattice ----------
+progress(0.42,"Reshaping pixel cells");
+const SUB=w*h>200000?2:4; // quarter-pixel lattice for small images, half-pixel for large ones (memory)
+const HS=h*SUB,WS=w*SUB,NS=HS*WS,S=new Int32Array(NS);
+for(let r=0;r<HS;r++){const row=((r/SUB)|0)*w;for(let c=0;c<WS;c++)S[r*WS+c]=L[row+((c/SUB)|0)];}
+for(let y=0;y<h-1;y++)for(let x=0;x<w-1;x++){const bi=y*bw1+x,cy=(y+1)*SUB,cx=(x+1)*SUB;
+ if(d1[bi]){const v=L[y*w+x];S[(cy-1)*WS+cx]=v;S[cy*WS+cx-1]=v;}
+ if(d2[bi]){const v=L[y*w+x+1];S[(cy-1)*WS+cx-1]=v;S[cy*WS+cx]=v;}}
+const comp=new Int32Array(NS).fill(-1),st4=new Int32Array(NS);let ncomp=0;const regLabel=[];
+for(let p=0;p<NS;p++){if(comp[p]>=0)continue;const l=S[p];let sp=0;st4[sp++]=p;comp[p]=ncomp;
+ while(sp){const q=st4[--sp],r=(q/WS)|0,c=q-r*WS;
+  if(r>0&&comp[q-WS]<0&&S[q-WS]===l){comp[q-WS]=ncomp;st4[sp++]=q-WS;}
+  if(r<HS-1&&comp[q+WS]<0&&S[q+WS]===l){comp[q+WS]=ncomp;st4[sp++]=q+WS;}
+  if(c>0&&comp[q-1]<0&&S[q-1]===l){comp[q-1]=ncomp;st4[sp++]=q-1;}
+  if(c<WS-1&&comp[q+1]<0&&S[q+1]===l){comp[q+1]=ncomp;st4[sp++]=q+1;}}
+ regLabel.push(l);ncomp++;}
+
+// ---------- 3.3 planar boundary map ----------
+progress(0.5,"Tracing shared boundaries");
+const cAt=(r,c)=>(r<0||r>=HS||c<0||c>=WS)?-1:comp[r*WS+c];
+const VW=WS+1,NV=(HS+1)*VW,vdiff=new Uint8Array(HS*VW),hdiff=new Uint8Array((HS+1)*WS),deg=new Uint8Array(NV);
+const adj=new Set();
+for(let r=0;r<HS;r++)for(let c=0;c<=WS;c++){const lf=cAt(r,c-1),rt=cAt(r,c);if(lf===rt)continue;vdiff[r*VW+c]=1;if(lf>=0&&rt>=0)adj.add(lf<rt?lf*ncomp+rt:rt*ncomp+lf);
+ const a=r*VW+c;deg[a]++;deg[a+VW]++;}
+for(let r=0;r<=HS;r++)for(let c=0;c<WS;c++){const up=cAt(r-1,c),dn=cAt(r,c);if(up===dn)continue;hdiff[r*WS+c]=1;if(up>=0&&dn>=0)adj.add(up<dn?up*ncomp+dn:dn*ncomp+up);
+ const a=r*VW+c;deg[a]++;deg[a+1]++;}
+const isBorder=v=>{const r=(v/VW)|0,c=v-r*VW;return r===0||r===HS||c===0||c===WS;};
+const isCorner=v=>v===0||v===WS||v===HS*VW||v===NV-1;
+const isJunction=v=>deg[v]>=3||isCorner(v);
+function isTurn(v){const r=(v/VW)|0,c=v-r*VW;
+ const up=r>0&&vdiff[(r-1)*VW+c],dn=r<HS&&vdiff[r*VW+c],lf=c>0&&hdiff[r*WS+c-1],rt=c<WS&&hdiff[r*WS+c];return (up||dn)&&(lf||rt);}
+// directed boundary edges (region on a fixed side) are derived on the fly: d=0 down,1 up,2 right,3 left
+const DR=[1,-1,0,0],DC=[0,0,1,-1];
+function edgeReg(v,d){const r=(v/VW)|0,c=v-r*VW;
+ if(d===0)return r<HS&&vdiff[r*VW+c]?cAt(r,c-1):-1;
+ if(d===1)return r>0&&vdiff[(r-1)*VW+c]?cAt(r-1,c):-1;
+ if(d===2)return c<WS&&hdiff[r*WS+c]?cAt(r,c):-1;
+ return c>0&&hdiff[r*WS+c-1]?cAt(r-1,c-1):-1;}
+const used=new Uint8Array(NV),regionLoops=Array.from({length:ncomp},()=>[]);
+for(let v=0;v<NV;v++){if(!deg[v])continue;for(let d0=0;d0<4;d0++){if(used[v]&(1<<d0))continue;const g=edgeReg(v,d0);if(g<0)continue;used[v]|=1<<d0;
+ const loop=[v];let prev=v,cur=v+DR[d0]*VW+DC[d0],guard=0;
+ while(cur!==v&&guard++<NV){let bd=-1,bt=Infinity;const pr=(prev/VW)|0,pc=prev-pr*VW,cr=(cur/VW)|0,ccl=cur-cr*VW,di0=cr-pr,di1=ccl-pc;
+  for(let d=0;d<4;d++){if(used[cur]&(1<<d))continue;if(edgeReg(cur,d)!==g)continue;
+   const turn=di0*DC[d]-di1*DR[d];if(turn<bt){bt=turn;bd=d;}}
+  if(bd<0)break;used[cur]|=1<<bd;loop.push(cur);prev=cur;cur=cur+DR[bd]*VW+DC[bd];}
+ // control points
+ let cps=loop.filter(u=>isJunction(u)||isTurn(u)||(isBorder(u)&&deg[u]>=3));
+ if(cps.length<3){const step=Math.max(1,Math.floor(loop.length/4));cps=loop.filter((_,i)=>i%step===0);}
+ regionLoops[g].push(cps);}}
+
+progress(0.6,"Fitting B-splines");
+const cIdx=new Int32Array(NV).fill(-1),PX=[],PY=[],FX=[];
+for(const lps of regionLoops)for(const cps of lps)for(const v of cps)if(cIdx[v]<0){cIdx[v]=PX.length;const r=(v/VW)|0,c=v-r*VW;PX.push(c/SUB);PY.push(r/SUB);FX.push(isJunction(v)||isBorder(v)?1:0);}
+const NP=PX.length,px=Float64Array.from(PX),py=Float64Array.from(PY),p0x=Float64Array.from(PX),p0y=Float64Array.from(PY),fixed=Uint8Array.from(FX);
+const nbr=Array.from({length:NP},()=>[]);
+for(const lps of regionLoops)for(const cps of lps){const m=cps.length;for(let i=0;i<m;i++){const a=cIdx[cps[i]],b=cIdx[cps[(i+1)%m]];if(a===b)continue;if(!nbr[a].includes(b))nbr[a].push(b);if(!nbr[b].includes(a))nbr[b].push(a);}}
+const deg2=new Uint8Array(NP),NB0=new Int32Array(NP).fill(-1),NB1=new Int32Array(NP).fill(-1),sharp=new Uint8Array(NP);
+for(let i=0;i<NP;i++)if(nbr[i].length===2){deg2[i]=1;NB0[i]=nbr[i][0];NB1[i]=nbr[i][1];}
+// corner detection: angle between points ~L px away along the curve on each side (robust to staircases);
+// keep only the sharpest node of each tip, so serrations and real corners stay crisp
+if(opt.pixelCorners){for(let i=0;i<NP;i++){if(fixed[i]||!deg2[i])continue;const a=NB0[i],b=NB1[i];
+ const ux=px[a]-px[i],uy=py[a]-py[i],vx=px[b]-px[i],vy=py[b]-py[i],lu=Math.hypot(ux,uy),lv=Math.hypot(vx,vy);
+ if(Math.min(lu,lv)>=3&&(ux*vx+uy*vy)/(lu*lv)>-0.2){sharp[i]=1;fixed[i]=1;}}}
+const CL=opt.cornerLen||2.6,cosv=new Float64Array(NP).fill(-1);
+function walk(i,first){let prev=i,cur=first,len=Math.hypot(px[cur]-px[i],py[cur]-py[i]),guard=0;
+ while(len<CL&&deg2[cur]&&guard++<12){const nx=NB0[cur]===prev?NB1[cur]:NB0[cur];len+=Math.hypot(px[nx]-px[cur],py[nx]-py[cur]);prev=cur;cur=nx;}
+ return len>=CL*0.8?cur:-1;}
+if(!opt.pixelCorners)for(let i=0;i<NP;i++){if(fixed[i]||!deg2[i])continue;const a=walk(i,NB0[i]),b=walk(i,NB1[i]);if(a<0||b<0)continue;
+ const ux=px[a]-px[i],uy=py[a]-py[i],vx=px[b]-px[i],vy=py[b]-py[i];cosv[i]=(ux*vx+uy*vy)/(Math.hypot(ux,uy)*Math.hypot(vx,vy));}
+for(let i=0;i<NP;i++){if(opt.pixelCorners||cosv[i]<=-0.25)continue; // angle < ~105 deg
+ let isMax=true;for(const j of nbr[i])if(cosv[j]>cosv[i]||(cosv[j]===cosv[i]&&j<i)){isMax=false;break;}
+ if(isMax){sharp[i]=1;fixed[i]=1;}}
+
+// ---------- 3.4 optimisation: sum|curvature| + |p-p0|^4, random-walk relaxation ----------
+function turning(i){return curveTurn(px,py,NB0,NB1,sharp,deg2,i);}
+const freeA=[];for(let i=0;i<NP;i++)if(!fixed[i]&&deg2[i])freeA.push(i);
+optimizeCurves(px,py,p0x,p0y,NB0,NB1,sharp,deg2,Int32Array.from(freeA),opt.iters|0,progress);
+
+// decimation of near-straight control points (global, so both sides stay identical)
+const removed=new Uint8Array(NP);
+for(let pass=0;pass<4;pass++){const cand=freeA.filter(i=>{if(removed[i])return false;const a=NB0[i],b=NB1[i];
+  return turning(i)<0.22&&Math.min(Math.hypot(px[i]-px[a],py[i]-py[a]),Math.hypot(px[i]-px[b],py[i]-py[b]))<3;});
+ const blocked=new Uint8Array(NP);
+ for(let j=cand.length-1;j>0;j--){const r=(rand()*(j+1))|0,tmp=cand[j];cand[j]=cand[r];cand[r]=tmp;}
+ for(const i of cand){const a=NB0[i],b=NB1[i];if(blocked[i]||blocked[a]||blocked[b]||a===b)continue;
+  if(!(deg2[a]||fixed[a])||!(deg2[b]||fixed[b]))continue;
+  removed[i]=1;blocked[a]=blocked[b]=1;if(NB0[a]===i)NB0[a]=b;else if(NB1[a]===i)NB1[a]=b;if(NB0[b]===i)NB0[b]=a;else if(NB1[b]===i)NB1[b]=a;}}
+
+// ---------- colours ----------
+progress(0.9,"Colouring regions");
+const cols=regLabel.map(l=>pal[l].slice());
+if(opt.photoCol){const step=Math.max(1,Math.round(Math.sqrt(N0/1.2e6)));
+ if(ncomp*768<12e6){const hist=new Uint32Array(ncomp*768),cntR=new Uint32Array(ncomp);
+  for(let y=0;y<H0;y+=step){const r=Math.min(HS-1,Math.floor(y*HS/H0));for(let x=0;x<W0;x+=step){const g=comp[r*WS+Math.min(WS-1,Math.floor(x*WS/W0))],i=y*W0+x;
+   hist[g*768+R0[i]]++;hist[g*768+256+G0[i]]++;hist[g*768+512+B0[i]]++;cntR[g]++;}}
+  const thr=Math.max(3,40/(step*step));
+  for(let g=0;g<ncomp;g++){if(cntR[g]<thr)continue;const med=[0,0,0];
+   for(let ch=0;ch<3;ch++){let s=0,half=cntR[g]/2,o=g*768+ch*256;for(let v=0;v<256;v++){s+=hist[o+v];if(s>=half){med[ch]=v;break;}}}
+   for(let ch=0;ch<3;ch++)cols[g][ch]=Math.round(0.6*med[ch]+0.4*cols[g][ch]);}}}
+const hex=c=>"#"+c.map(v=>v.toString(16).padStart(2,"0")).join("");
+
+// ---------- SVG ----------
+progress(0.95,"Writing SVG");
+const sx=opt.outW/w,sy=opt.outH/h,f=v=>{const r=Math.round(v*10)/10;return String(r);};
+const P=i=>f(px[i]*sx)+" "+f(py[i]*sy);
+const MP=(i,j)=>f((px[i]+px[j])/2*sx)+" "+f((py[i]+py[j])/2*sy);
+function loopPath(cps){const ids=[];for(const v of cps){const i=cIdx[v];if(!removed[i])ids.push(i);}const m=ids.length;if(m<2)return "";
+ if(m<3)return "M"+P(ids[0])+"L"+P(ids[1])+"Z";
+ const isK=ids.map(i=>!!(fixed[i]||!deg2[i]));const s=isK.indexOf(true);
+ if(s<0){let d="M"+MP(ids[m-1],ids[0]);for(let k=0;k<m;k++)d+="Q"+P(ids[k])+" "+MP(ids[k],ids[(k+1)%m]);return d+"Z";}
+ let d="M"+P(ids[s]),seg=[ids[s]];
+ for(let t=1;t<=m;t++){const k=(s+t)%m;seg.push(ids[k]);
+  if(isK[k]||t===m){if(seg.length===2)d+="L"+P(seg[1]);
+   else for(let j=1;j<seg.length-1;j++)d+="Q"+P(seg[j])+" "+(j===seg.length-2?P(seg[j+1]):MP(seg[j],seg[j+1]));
+   seg=[ids[k]];}}
+ return d+"Z";}
+const area=new Float64Array(ncomp);for(let p=0;p<NS;p++)area[comp[p]]++;
+const order=[...Array(ncomp).keys()].sort((a,b)=>area[b]-area[a]);
+const sw=Math.max(0.35,0.22*Math.max(sx,sy)).toFixed(2);
+// Paper 3.3/3.5: edges between similar colours are "shading edges"; regions joined by them form one
+// smoothly shaded area. Approximated in SVG by a Gaussian blur (sigma ~ 1 source px) clipped to that area,
+// so colour diffuses across shading edges but never across contour edges.
+const par=[...Array(ncomp).keys()],find=x=>{while(par[x]!==x)x=par[x]=par[par[x]];return x;};
+let groups=new Map();
+if(opt.soft){const labc=cols.map(c=>rgb2lab(c[0],c[1],c[2])),T=opt.shadeDE||38;
+ adj.forEach(k=>{const a=Math.floor(k/ncomp),b=k-a*ncomp,A=labc[a],B=labc[b];
+  if(Math.hypot(A[0]-B[0],A[1]-B[1],A[2]-B[2])<=T)par[find(a)]=find(b);});
+ for(let g=0;g<ncomp;g++){const r=find(g);if(!groups.has(r))groups.set(r,[]);groups.get(r).push(g);}
+ groups=new Map([...groups].filter(([r,m])=>m.length>1));}
+const inGroup=new Uint8Array(ncomp);groups.forEach(m=>m.forEach(g=>inGroup[g]=1));
+const sig=(Math.max(sx,sy)*(opt.softSigma||0.9)).toFixed(2);
+const parts=['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+opt.outW+' '+opt.outH+'" width="'+opt.outW+'" height="'+opt.outH+'">'];
+if(groups.size)parts.push('<defs><filter id="sb" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="'+sig+'"/></filter></defs>');
+parts.push('<rect width="'+opt.outW+'" height="'+opt.outH+'" fill="'+hex(cols[order[0]])+'"/>',
+ '<g stroke-width="'+sw+'" stroke-linejoin="round" fill-rule="evenodd" clip-rule="evenodd">');
+let kept=0;const has=new Uint8Array(ncomp);
+for(const g of order){const d=regionLoops[g].map(loopPath).join("");if(!d)continue;has[g]=1;const c=hex(cols[g]);
+ parts.push('<path'+(inGroup[g]?' id="r'+g+'"':'')+' fill="'+c+'" stroke="'+c+'" d="'+d+'"/>');kept++;}
+parts.push('</g>');
+let gi=0;const rank=new Int32Array(ncomp);order.forEach((g,i)=>rank[g]=i);
+groups.forEach(m=>{m=m.filter(g=>has[g]).sort((a,b)=>rank[a]-rank[b]);if(m.length<2)return;const id="c"+(gi++);
+ parts.push('<clipPath id="'+id+'" clip-rule="evenodd">'+m.map(g=>'<use href="#r'+g+'"/>').join("")+'</clipPath>',
+  '<g clip-path="url(#'+id+')"><g filter="url(#sb)">'+m.map(g=>'<use href="#r'+g+'"/>').join("")+'</g></g>');});
+parts.push('</svg>');
+let pts=0;for(let i=0;i<NP;i++)if(!removed[i])pts++;
+progress(1,"Done");
+return {svg:parts.join("\n"),stats:{shaded:gi,regions:kept,points:pts,palette:pal.map(hex),w,h,crossings:nconf,ms:Date.now()-t0}};
+}
+</script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const PRESETS={pixel:{down:1,k:24,minpix:1,smooth:0,iters:40,photoCol:false,rare:0.35,mode:0,soft:true,lines:false},
+ flat:{down:1,k:16,minpix:6,smooth:1,iters:40,photoCol:true,rare:0.5,mode:1,soft:false,lines:true},
+ photo:{down:3.5,k:18,minpix:8,smooth:2,iters:40,photoCol:true,rare:0.35,mode:0,soft:false,lines:false}};
+const ctl=["down","k","minpix","smooth","iters"];
+let grid=null,aspect=1,source=null,svgText="",worker=null,job=0,curPreset="pixel",zoom=1,urls={};
+
+function setUrl(key,img,url){if(urls[key])URL.revokeObjectURL(urls[key]);urls[key]=url;img.src=url;}
+function showVals(){$("downO").textContent=(+$("down").value===1?"1 (every pixel)":"÷"+$("down").value);$("kO").textContent=$("k").value;
+ $("minpixO").textContent=$("minpix").value+" px";{const v=+$("smooth").value;$("smoothO").textContent=v?v+(v===1?" pass":" passes"):"off";}$("itersO").textContent=$("iters").value;}
+function applyPreset(p){curPreset=p;const o=PRESETS[p];ctl.forEach(k=>$(k).value=o[k]);$("photoCol").checked=o.photoCol;$("soft").checked=o.soft;$("lines").checked=o.lines;
+ document.querySelectorAll(".presets button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.p===p));
+ $("stage").classList.toggle("px",p==="pixel");showVals();}
+function opts(){const src=(grid&&$("useGrid").checked)?grid:source;
+ return {src,down:+$("down").value,k:+$("k").value,minpix:+$("minpix").value,smooth:+$("smooth").value,iters:+$("iters").value,photoCol:$("photoCol").checked,soft:$("soft").checked,pixelCorners:curPreset==="pixel",lines:$("lines").checked,rare:PRESETS[curPreset].rare,mode:PRESETS[curPreset].mode,outW:source.outW,outH:source.outH};}
+
+function sample(){ // an original 24x24 pixel-art mushroom
+ const rows=["........KKKKKKKK........","......KKRRRRRRRRKK......","....KKRRWWRRRRRRRRKK....","...KRRRWWWWRRRRWWRRRK...","..KRRRRWWWWRRRRWWWRRRK..","..KRRRRRWWRRRRRRWRRRRK..",".KRRWWRRRRRRRRRRRRRWWRK.",".KRWWWWRRRRWWWRRRRWWWRK.","KRRWWWWRRRWWWWWRRRRWWRRK","KRRRWWRRRRWWWWWRRRRRRRRK","KRRRRRRRRRRWWWRRRRRRRRRK","KRRRRRRRRRRRRRRRRRRRRRRK",".KKRRRRKKKKKKKKKKRRRRKK.","...KKKKCCCCCCCCCCKKKK...","......KCCCCCCCCCCK......","......KCCKCCCCKCCK......","......KCCKCCCCKCCK......","......KCCCCCCCCCCK......","......KCCCCCCCCCCK......",".....KCCCCCCCCCCCCK.....",".....KCCCCCCCCCCCCK.....","......KCCCCCCCCCCK......",".......KKKKKKKKKK.......","........................"];
+ const C={".":[208,236,246],K:[34,30,40],R:[214,62,52],W:[250,246,236],C:[238,214,170]};
+ const cv=document.createElement("canvas");cv.width=24;cv.height=24;const x=cv.getContext("2d"),d=x.createImageData(24,24);
+ rows.forEach((r,y)=>[...r].forEach((ch,i)=>{const c=C[ch],o=4*(y*24+i);d.data[o]=c[0];d.data[o+1]=c[1];d.data[o+2]=c[2];d.data[o+3]=255;}));
+ x.putImageData(d,0,0);cv.toBlob(b=>{source={data:d,outW:240,outH:240};setUrl("orig",$("orig"),URL.createObjectURL(b));$("fname").textContent="Sample: 24×24 pixel-art mushroom";applyPreset("pixel");run();});}
+
+async function loadFile(file){if(!file||!file.type.startsWith("image/")){status("That file isn't an image.");return;}
+ try{const bmp=await createImageBitmap(file);const MAX=2400,s=Math.min(1,MAX/Math.max(bmp.width,bmp.height));
+  const cw=Math.max(1,Math.round(bmp.width*s)),ch=Math.max(1,Math.round(bmp.height*s));
+  const cv=document.createElement("canvas");cv.width=cw;cv.height=ch;const x=cv.getContext("2d");x.drawImage(bmp,0,0,cw,ch);
+  source={data:x.getImageData(0,0,cw,ch),outW:cw,outH:ch};setUrl("orig",$("orig"),URL.createObjectURL(file));
+  $("fname").textContent=file.name+" · "+bmp.width+"×"+bmp.height;
+  grid=detectGrid(source.data);$("gridRow").hidden=!grid;
+  if(grid){$("gridTxt").textContent="Rebuild original pixel grid ("+grid.data.width+"×"+grid.data.height+", ×"+grid.period.toFixed(2)+" upscale detected)";$("useGrid").checked=true;applyPreset("pixel");}
+  else applyPreset(guessPreset(source.data));run();}
+ catch(e){status("Couldn't read that image.");}}
+
+function detectGrid(d){
+ // Upscaled pixel art (e.g. a screenshot of a sprite): colour changes line up on a regular grid.
+ // Find the period/offset per axis that captures most edge energy, then sample each cell's centre.
+ const W=d.width,H=d.height,px=d.data;if(W*H>4e6||Math.min(W,H)<24)return null;
+ const ex=new Float64Array(W),ey=new Float64Array(H);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){const o=4*(y*W+x);
+  if(x+1<W){const q=o+4;ex[x]+=Math.abs(px[o]-px[q])+Math.abs(px[o+1]-px[q+1])+Math.abs(px[o+2]-px[q+2]);}
+  if(y+1<H){const q=o+4*W;ey[y]+=Math.abs(px[o]-px[q])+Math.abs(px[o+1]-px[q+1])+Math.abs(px[o+2]-px[q+2]);}}
+ function fit(e){const n=e.length;let tot=0;for(const v of e)tot+=v;if(!tot)return null;let best=null;
+  for(let P=3;P<=Math.min(40,n/6);P+=0.05){let bo=0,bf=-1;
+   for(let o=0;o<P;o+=0.25){let c=0;for(let t=o;t<n-1;t+=P){const k=Math.round(t);c+=e[k]+(k>0?e[k-1]:0)+(k+1<n?e[k+1]:0);}
+    if(c>bf){bf=c;bo=o;}}
+   const frac=bf/tot,sc=frac-3/P;if(!best||sc>best.sc)best={P,o:bo,frac,sc};}
+  return best;}
+ const fx=fit(ex),fy=fit(ey);
+ if(!fx||!fy||fx.frac<0.55||fy.frac<0.55||Math.abs(fx.P-fy.P)>0.35)return null;
+ const P=(fx.P+fy.P)/2,ox=fx.o+0.5,oy=fy.o+0.5;          // edge sits between pixel o and o+1
+ const x0=ox-Math.floor(ox/P)*P,y0=oy-Math.floor(oy/P)*P;
+ const gw=Math.floor((W-x0)/P),gh=Math.floor((H-y0)/P);if(gw<4||gh<4||gw*gh>250000)return null;
+ const out=new ImageData(gw,gh),m=Math.max(1,Math.floor(P*0.28));
+ for(let j=0;j<gh;j++)for(let i=0;i<gw;i++){const cx=Math.floor(x0+(i+0.5)*P),cy=Math.floor(y0+(j+0.5)*P);const R=[],G=[],B=[];
+  for(let y=cy-m;y<=cy+m;y++)for(let x=cx-m;x<=cx+m;x++){if(x<0||y<0||x>=W||y>=H)continue;const o=4*(y*W+x);R.push(px[o]);G.push(px[o+1]);B.push(px[o+2]);}
+  const med=a=>a.sort((p,q)=>p-q)[a.length>>1],o=4*(j*gw+i);out.data[o]=med(R);out.data[o+1]=med(G);out.data[o+2]=med(B);out.data[o+3]=255;}
+ // snap screenshot noise to a clean palette
+ const pal=[];for(let k=0;k<gw*gh;k++){const o=4*k;let f=pal.find(p=>Math.max(Math.abs(p[0]-out.data[o]),Math.abs(p[1]-out.data[o+1]),Math.abs(p[2]-out.data[o+2]))<18);
+  if(!f){f=[out.data[o],out.data[o+1],out.data[o+2]];pal.push(f);}out.data[o]=f[0];out.data[o+1]=f[1];out.data[o+2]=f[2];}
+ if(pal.length>64)return null;
+ return {data:out,period:P};}
+function guessPreset(d){ // illustrations are dominated by a few flat colours; photos/textures are spread out
+ const W=d.width,H=d.height,step=Math.max(1,Math.floor(Math.sqrt(W*H/60000))),seen=new Set(),hist=new Map();let N=0;
+ for(let y=0;y<H;y+=step)for(let x=0;x<W;x+=step){const o=4*(y*W+x);seen.add((d.data[o]>>3)<<10|(d.data[o+1]>>3)<<5|(d.data[o+2]>>3));
+  const k=(d.data[o]>>4)<<8|(d.data[o+1]>>4)<<4|(d.data[o+2]>>4);hist.set(k,(hist.get(k)||0)+1);N++;}
+ if(Math.max(W,H)<=256&&seen.size<=64)return "pixel";
+ const top=[...hist.values()].sort((a,b)=>b-a).slice(0,20).reduce((a,b)=>a+b,0)/N;
+ return top>0.62?"flat":"photo";}
+function status(t){$("status").textContent=t;}
+const workerSrc="("+function(){self.onmessage=e=>{try{const r=vectorize(e.data.img,e.data.opt,(p,m)=>self.postMessage({type:"p",p,m}));self.postMessage({type:"done",r});}catch(err){self.postMessage({type:"err",m:String(err)});}};}.toString()+")();";
+let workerUrl=null;try{workerUrl=URL.createObjectURL(new Blob([curveTurn.toString()+"\n"+optimizeCurves.toString()+"\n"+vectorize.toString()+"\n"+workerSrc],{type:"text/javascript"}));}catch(e){}
+
+function done(r){svgText=r.svg;const blob=new Blob([svgText],{type:"image/svg+xml"});setUrl("vec",$("vec"),URL.createObjectURL(blob));
+ $("sRegions").textContent=r.stats.regions.toLocaleString();$("sPts").textContent=r.stats.points.toLocaleString();
+ const kb=blob.size/1024;$("sSize").textContent=kb>1024?(kb/1024).toFixed(2)+" MB":Math.round(kb)+" KB";
+ $("sTime").textContent=(r.stats.ms/1000).toFixed(1)+" s";
+ $("swatches").innerHTML=r.stats.palette.map(c=>'<i style="background:'+c+'" title="'+c+'"></i>').join("");
+ $("dl").disabled=$("copy").disabled=$("jpg").disabled=false;$("progI").style.width="100%";
+ status("Traced at "+r.stats.w+"×"+r.stats.h+" · "+r.stats.crossings+" diagonal crossings resolved");}
+
+function run(){if(!source)return;const id=++job;$("progI").style.width="2%";status("Starting…");
+ const o=opts(),sd=o.src.data;delete o.src;const msg={img:{width:sd.width,height:sd.height,data:sd.data},opt:o};
+ if(worker){worker.terminate();worker=null;}
+ if(workerUrl){try{worker=new Worker(workerUrl);}catch(e){worker=null;}}
+ if(worker){worker.onmessage=e=>{if(id!==job)return;const d=e.data;if(d.type==="p"){$("progI").style.width=(d.p*100)+"%";status(d.m);}
+   else if(d.type==="done"){done(d.r);worker.terminate();worker=null;}else{status("Error: "+d.m);}};
+  worker.onerror=()=>{worker=null;inline(id,msg);};
+  worker.postMessage({img:{width:msg.img.width,height:msg.img.height,data:new Uint8ClampedArray(msg.img.data)},opt:msg.opt});}
+ else inline(id,msg);}
+function inline(id,msg){status("Working…");setTimeout(()=>{if(id!==job)return;try{done(vectorize(msg.img,msg.opt,()=>{}));}catch(e){status("Error: "+e);}},30);}
+
+// events
+$("file").addEventListener("change",e=>loadFile(e.target.files[0]));
+const dz=$("drop");["dragenter","dragover"].forEach(t=>document.addEventListener(t,e=>{e.preventDefault();dz.classList.add("over");}));
+["dragleave","drop"].forEach(t=>document.addEventListener(t,e=>{e.preventDefault();dz.classList.remove("over");}));
+document.addEventListener("drop",e=>{const f=e.dataTransfer&&e.dataTransfer.files[0];if(f)loadFile(f);});
+document.addEventListener("paste",e=>{const it=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith("image/"));if(it)loadFile(it.getAsFile());});
+document.querySelectorAll(".presets button").forEach(b=>b.addEventListener("click",()=>{applyPreset(b.dataset.p);run();}));
+ctl.forEach(k=>{$(k).addEventListener("input",showVals);$(k).addEventListener("change",run);});
+$("photoCol").addEventListener("change",run);$("soft").addEventListener("change",run);$("lines").addEventListener("change",run);
+$("useGrid").addEventListener("change",()=>{if($("useGrid").checked){applyPreset("pixel");}else applyPreset(guessPreset(source.data));run();});
+$("split").addEventListener("input",e=>$("stage").style.setProperty("--split",e.target.value+"%"));
+document.querySelectorAll(".seg button").forEach(b=>b.addEventListener("click",()=>{zoom=+b.dataset.z;
+ document.querySelectorAll(".seg button").forEach(x=>x.setAttribute("aria-pressed",x===b));setZoom();}));
+function setZoom(){$("stage").style.width=zoom===1?"min(100%,"+(68*aspect).toFixed(2)+"vh)":(zoom*100)+"%";}
+$("orig").addEventListener("load",()=>{const i=$("orig");aspect=i.naturalWidth/i.naturalHeight||1;setZoom();});
+const fname=()=>{const n=$("fname").textContent.split(" · ")[0].replace(/^Sample: .*/,"vector").replace(/\.[a-z0-9]+$/i,"");return (n||"vector")+".svg";};
+let dlApi=null;
+$("dl").addEventListener("click",async()=>{if(!svgText)return;
+ if(dlApi){try{await dlApi.save({filename:fname(),data:svgText});status("Saved "+fname());return;}catch(e){if(e&&e.code==="declined"){status("Download cancelled.");return;}}}
+ try{const a=document.createElement("a");a.href=urls.vec;a.download=fname();document.body.appendChild(a);a.click();a.remove();status("Download started.");}
+ catch(e){status("Downloads are blocked here. Use Copy SVG code instead.");}});
+async function saveFile(name,blob){
+ if(dlApi){try{await dlApi.save({filename:name,data:blob});status("Saved "+name);return;}catch(e){if(e&&e.code==="declined"){status("Download cancelled.");return;}}}
+ try{const u=URL.createObjectURL(blob),a=document.createElement("a");a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);status("Download started.");}
+ catch(e){status("Downloads are blocked here.");}}
+$("jpg").addEventListener("click",async()=>{if(!svgText)return;
+ const k=+$("jpgScale").value,s=Math.min(k,8000/Math.max(source.outW,source.outH)),W=Math.round(source.outW*s),H=Math.round(source.outH*s);
+ status("Rendering JPG "+W+"×"+H+"…");
+ try{const img=new Image();img.decoding="sync";
+  await new Promise((ok,bad)=>{img.onload=ok;img.onerror=bad;img.src=urls.vec;});
+  const cv=document.createElement("canvas");cv.width=W;cv.height=H;const x=cv.getContext("2d");
+  x.fillStyle="#fff";x.fillRect(0,0,W,H);x.imageSmoothingQuality="high";x.drawImage(img,0,0,W,H);
+  const blob=await new Promise(r=>cv.toBlob(r,"image/jpeg",0.92));if(!blob)throw 0;
+  await saveFile(fname().replace(/\.svg$/,"")+(k>1?"@"+k+"x":"")+".jpg",blob);}
+ catch(e){status("Couldn't render the JPG in this browser.");}});
+$("copy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(svgText);status("SVG code copied to clipboard.");}catch(e){status("Copy was blocked by the browser.");}});
+if(window.claude&&window.claude.use){
+ window.claude.use("downloads").then(d=>{dlApi=d;}).catch(()=>{});
+ window.claude.use("desktop").then(async d=>{try{if(d&&d.install&&await d.install.state()==="available"){const b=$("install");b.hidden=false;b.onclick=()=>d.install.request();}}catch(e){}}).catch(()=>{});}
+applyPreset("pixel");sample();
+}
+</script>
+</body>
+</html>

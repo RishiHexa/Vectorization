@@ -1,0 +1,8 @@
+{
+  "name": "vectorization",
+  "version": "1.0.0",
+  "description": "Raster to vector (SVG) converter based on Kopf & Lischinski, Depixelizing Pixel Art (SIGGRAPH 2011)",
+  "scripts": { "vectorize": "node app/cli.js" },
+  "dependencies": { "jpeg-js": "^0.4.4", "pngjs": "^7.0.0" },
+  "license": "MIT"
+}
